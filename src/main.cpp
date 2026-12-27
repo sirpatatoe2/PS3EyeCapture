@@ -16,7 +16,8 @@ constexpr int ID_CAMERA_BASE = 1000;
 constexpr int ID_START_STOP = 2000;
 constexpr int ID_STATUS = 2001;
 constexpr int ID_HINT = 2002;
-constexpr UINT_PTR PREVIEW_TIMER_ID = 1;\nconstexpr UINT_PTR FPS_TIMER_ID = 2;
+constexpr UINT_PTR PREVIEW_TIMER_ID = 1;
+constexpr UINT_PTR FPS_TIMER_ID = 2;
 
 struct CameraEntry {
     std::shared_ptr<ps3eye::camera> camera;
@@ -257,7 +258,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             SetWindowTextW(g_status, L"No PS3 Eye cameras initialized. Check USB connections and driver.");
         }
         UpdateCameraButtons();
-        SetTimer(hwnd, PREVIEW_TIMER_ID, 33, nullptr);\n        SetTimer(hwnd, FPS_TIMER_ID, 1000, nullptr);
+        SetTimer(hwnd, PREVIEW_TIMER_ID, 33, nullptr);
+        SetTimer(hwnd, FPS_TIMER_ID, 1000, nullptr);
         return 0;
     }
     case WM_DRAWITEM:
@@ -305,7 +307,8 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         }
         return 0;
     case WM_DESTROY:
-        KillTimer(hwnd, PREVIEW_TIMER_ID);\n        KillTimer(hwnd, FPS_TIMER_ID);
+        KillTimer(hwnd, PREVIEW_TIMER_ID);
+        KillTimer(hwnd, FPS_TIMER_ID);
         StopCapture();
         PostQuitMessage(0);
         return 0;
