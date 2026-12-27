@@ -29,7 +29,7 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <AdditionalDependencies>PS3EyeDriverMSVC.lib;libusb-1.0.lib;%(AdditionalDependencies)</AdditionalDependencies>
-      <AdditionalLibraryDirectories>$(SolutionDir)x64\$(Configuration);$(ProjectDir)vendor\PS3EyeDirectShow\libusb\build\v141\x64\$(Configuration)\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalLibraryDirectories>$(SolutionDir)vendor\PS3EyeDirectShow\x64\$(Configuration);$(ProjectDir)vendor\PS3EyeDirectShow\libusb\build\v143\x64\$(Configuration)\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup><ClCompile Include="src\main.cpp" /></ItemGroup>
