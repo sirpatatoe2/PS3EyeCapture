@@ -26,15 +26,17 @@ A small Windows console prototype for testing two PlayStation 3 Eye cameras thro
 Open PowerShell in the folder where you want the project and run:
 
 ```powershell
-git clone --recurse-submodules https://github.com/sirpatatoe2/PS3EyeCapture.git
+git clone https://github.com/sirpatatoe2/PS3EyeCapture.git
 cd PS3EyeCapture
 ```
 
-If you already cloned without submodules:
+Then download the upstream source dependency:
 
 ```powershell
-git submodule update --init --recursive
+.\\setup.ps1
 ```
+
+The setup script clones the upstream source and its nested dependencies into `vendor\\PS3EyeDirectShow`.
 
 The upstream source is placed under `vendor/PS3EyeDirectShow`. Its own nested dependencies are fetched recursively.
 
