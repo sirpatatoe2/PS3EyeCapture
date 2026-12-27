@@ -1,10 +1,8 @@
+#define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
-#include <conio.h>
 
 #include <atomic>
-#include <chrono>
 #include <cstdint>
-#include <iostream>
 #include <memory>
 #include <string>
 #include <thread>
@@ -12,133 +10,239 @@
 
 #include "ps3eye.hpp"
 
-struct CameraWorker {
+namespace {
+constexpr int ID_CAMERA_BASE = 1000;
+constexpr int ID_START_STOP = 2000;
+constexpr int ID_STATUS = 2001;
+constexpr int ID_HINT = 2002;
+constexpr UINT_PTR TIMER_ID = 1;
+
+struct CameraEntry {
     std::shared_ptr<ps3eye::camera> camera;
+    std::string port;
+    bool selected = false;
+    bool streaming = false;
     std::atomic<bool> running{ false };
     std::atomic<unsigned long long> frames{ 0 };
-    std::atomic<bool> failed{ false };
     std::thread thread;
-    std::string label;
+    HWND button = nullptr;
 };
 
-static void CaptureLoop(CameraWorker* worker) {
-    const size_t frameBytes =
-        static_cast<size_t>(worker->camera->width()) *
-        static_cast<size_t>(worker->camera->height()) *
-        static_cast<size_t>(worker->camera->bytes_per_pixel());
+std::vector<std::unique_ptr<CameraEntry>> g_cameras;
+HWND g_startStop = nullptr;
+HWND g_status = nullptr;
+HWND g_hint = nullptr;
+bool g_capturing = false;
 
+void CaptureLoop(CameraEntry* entry) {
+    const size_t frameBytes =
+        static_cast<size_t>(entry->camera->width()) *
+        static_cast<size_t>(entry->camera->height()) *
+        static_cast<size_t>(entry->camera->bytes_per_pixel());
     std::vector<uint8_t> frame(frameBytes);
 
-    while (worker->running.load()) {
-        if (!worker->camera->get_frame(frame.data())) {
-            worker->failed.store(true);
-            worker->running.store(false);
+    while (entry->running.load()) {
+        if (!entry->camera->get_frame(frame.data())) {
+            entry->running.store(false);
             break;
         }
-        worker->frames.fetch_add(1);
+        entry->frames.fetch_add(1);
     }
 }
 
-int main() {
-    std::cout << "PS3EyeCapture - camera identification test\n";
-    std::cout << "Target: 640x480 @ 60 FPS, BGR\n\n";
+void UpdateCameraButtons() {
+    int selected = 0;
+    for (size_t i = 0; i < g_cameras.size(); ++i) {
+        auto& entry = *g_cameras[i];
+        if (entry.selected) ++selected;
 
-    ps3eye::camera::set_debug(true);
-    auto devices = ps3eye::list_devices();
-
-    std::cout << "Detected PS3 Eye cameras: " << devices.size() << "\n";
-    if (devices.size() < 2) {
-        std::cerr << "At least two cameras are required.\n";
-        return 1;
+        std::string caption = "CAMERA " + std::to_string(i + 1) + "\r\n";
+        caption += entry.port.empty() ? "USB path unavailable" : entry.port;
+        caption += "\r\n";
+        caption += entry.streaming ? "STREAMING" : (entry.selected ? "SELECTED" : "Click to select");
+        SetWindowTextA(entry.button, caption.c_str());
+        EnableWindow(entry.button, !g_capturing);
     }
 
-    // usb_port() only returns a path after init() has opened the camera.
-    // Initialize each device briefly so we can identify all connected cameras.
-    std::vector<std::shared_ptr<ps3eye::camera>> available;
-    available.reserve(devices.size());
+    if (g_hint) {
+        const std::string hint = std::to_string(selected) +
+            " of 2 cameras selected. Select exactly two cameras.";
+        SetWindowTextA(g_hint, hint.c_str());
+    }
+    if (g_startStop) {
+        SetWindowTextW(g_startStop, g_capturing ? L"Stop capture" : L"Start capture");
+        EnableWindow(g_startStop, g_capturing || selected == 2);
+    }
+}
+
+void StopCapture() {
+    if (!g_capturing) return;
+
+    for (auto& entry : g_cameras) {
+        if (entry->streaming) {
+            entry->running.store(false);
+            entry->camera->stop();
+        }
+    }
+    for (auto& entry : g_cameras) {
+        if (entry->thread.joinable()) entry->thread.join();
+        entry->streaming = false;
+    }
+
+    g_capturing = false;
+    SetWindowTextW(g_status, L"Capture stopped.");
+    UpdateCameraButtons();
+}
+
+void StartCapture() {
+    int selected = 0;
+    for (const auto& entry : g_cameras) if (entry->selected) ++selected;
+    if (selected != 2 || g_capturing) return;
+
+    for (auto& entry : g_cameras) {
+        if (!entry->selected) continue;
+        if (!entry->camera->start()) {
+            const char* error = entry->camera->error_string();
+            std::string message = "Could not start camera ";
+            message += entry->port;
+            if (error) message += std::string(": ") + error;
+            MessageBoxA(nullptr, message.c_str(), "PS3EyeCapture", MB_ICONERROR | MB_OK);
+            StopCapture();
+            return;
+        }
+
+        entry->frames.store(0);
+        entry->running.store(true);
+        entry->streaming = true;
+        entry->thread = std::thread(CaptureLoop, entry.get());
+    }
+
+    g_capturing = true;
+    SetWindowTextW(g_status, L"Capturing from both selected cameras...");
+    UpdateCameraButtons();
+}
+
+void ScanCameras() {
+    ps3eye::camera::set_debug(false);
+    const auto devices = ps3eye::list_devices();
 
     for (size_t i = 0; i < devices.size(); ++i) {
-        auto camera = devices[i];
-        const std::string label = "Camera " + std::to_string(i + 1);
+        auto entry = std::make_unique<CameraEntry>();
+        entry->camera = devices[i];
 
-        std::cout << label << ": ";
-        if (!camera->init(ps3eye::res_VGA, 60, ps3eye::fmt_BGR)) {
-            const char* error = camera->error_string();
-            std::cout << "initialization failed";
-            if (error) std::cout << " (" << error << ")";
-            std::cout << "\n";
-            continue;
+        if (entry->camera->init(ps3eye::res_VGA, 60, ps3eye::fmt_BGR)) {
+            char port[256] = {};
+            if (entry->camera->usb_port(port, sizeof(port))) entry->port = port;
+            g_cameras.push_back(std::move(entry));
+        }
+    }
+}
+
+LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+    switch (message) {
+    case WM_CREATE: {
+        ScanCameras();
+
+        g_hint = CreateWindowW(L"STATIC", L"", WS_CHILD | WS_VISIBLE,
+            24, 20, 580, 28, hwnd, reinterpret_cast<HMENU>(ID_HINT), nullptr, nullptr);
+
+        const int left = 24, top = 60, tileW = 270, tileH = 125, gap = 18;
+        for (size_t i = 0; i < g_cameras.size(); ++i) {
+            const int col = static_cast<int>(i % 2);
+            const int row = static_cast<int>(i / 2);
+            g_cameras[i]->button = CreateWindowA("BUTTON", "",
+                WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON | BS_MULTILINE,
+                left + col * (tileW + gap), top + row * (tileH + gap),
+                tileW, tileH, hwnd, reinterpret_cast<HMENU>(ID_CAMERA_BASE + i),
+                GetModuleHandleW(nullptr), nullptr);
         }
 
-        char port[256] = {};
-        const bool hasPort = camera->usb_port(port, sizeof(port));
-        std::cout << (hasPort ? port : "(USB port path unavailable)") << "\n";
-        available.push_back(camera);
+        const int controlsY = top + static_cast<int>((g_cameras.size() + 1) / 2) * (tileH + gap) + 10;
+        g_startStop = CreateWindowW(L"BUTTON", L"Start capture",
+            WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+            left, controlsY, 170, 38, hwnd,
+            reinterpret_cast<HMENU>(ID_START_STOP), GetModuleHandleW(nullptr), nullptr);
+        g_status = CreateWindowW(L"STATIC", L"Scanning complete.",
+            WS_CHILD | WS_VISIBLE,
+            left + 190, controlsY + 8, 390, 28, hwnd,
+            reinterpret_cast<HMENU>(ID_STATUS), nullptr, nullptr);
+
+        if (g_cameras.empty()) {
+            SetWindowTextW(g_status, L"No PS3 Eye cameras initialized. Check USB connections and driver.");
+        }
+        UpdateCameraButtons();
+        SetTimer(hwnd, TIMER_ID, 1000, nullptr);
+        return 0;
     }
-
-    if (available.size() < 2) {
-        std::cerr << "\nFewer than two cameras initialized successfully.\n";
-        return 2;
-    }
-
-    std::cout << "\nFor this test, capturing the first two available cameras.\n";
-
-    std::vector<std::unique_ptr<CameraWorker>> workers;
-    workers.reserve(2);
-
-    for (size_t i = 0; i < 2; ++i) {
-        auto worker = std::make_unique<CameraWorker>();
-        worker->camera = available[i];
-        worker->label = "Camera " + std::to_string(i + 1);
-
-        if (!worker->camera->start()) {
-            const char* error = worker->camera->error_string();
-            std::cerr << worker->label << " start failed";
-            if (error) std::cerr << ": " << error;
-            std::cerr << "\n";
-
-            worker->camera->stop();
-            for (auto& started : workers) {
-                started->running.store(false);
-                started->camera->stop();
-                if (started->thread.joinable()) started->thread.join();
+    case WM_COMMAND: {
+        const int id = LOWORD(wParam);
+        if (id == ID_START_STOP) {
+            if (g_capturing) StopCapture(); else StartCapture();
+            return 0;
+        }
+        if (id >= ID_CAMERA_BASE && id < ID_CAMERA_BASE + static_cast<int>(g_cameras.size()) && !g_capturing) {
+            auto& entry = *g_cameras[static_cast<size_t>(id - ID_CAMERA_BASE)];
+            if (entry.selected) entry.selected = false;
+            else {
+                int selected = 0;
+                for (const auto& item : g_cameras) if (item->selected) ++selected;
+                if (selected < 2) entry.selected = true;
             }
-            return 3;
+            UpdateCameraButtons();
+            return 0;
         }
-
-        worker->running.store(true);
-        worker->thread = std::thread(CaptureLoop, worker.get());
-        workers.push_back(std::move(worker));
+        break;
     }
-
-    std::cout << "\nCapturing both cameras. Press any key to stop.\n";
-    auto previous = std::chrono::steady_clock::now();
-
-    while (!_kbhit()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        const auto now = std::chrono::steady_clock::now();
-        if (now - previous >= std::chrono::seconds(1)) {
-            for (const auto& worker : workers) {
-                const auto count = worker->frames.exchange(0);
-                std::cout << worker->label << ": " << count << " FPS";
-                if (worker->failed.load()) std::cout << " (capture stopped)";
-                std::cout << "\n";
+    case WM_TIMER:
+        if (wParam == TIMER_ID && g_capturing) {
+            std::wstring status = L"";
+            int cameraNumber = 0;
+            for (const auto& entry : g_cameras) {
+                if (!entry->streaming) continue;
+                const auto fps = entry->frames.exchange(0);
+                if (!status.empty()) status += L"     ";
+                status += L"Camera ";
+                status += std::to_wstring(++cameraNumber);
+                status += L": ";
+                status += std::to_wstring(fps);
+                status += L" FPS";
             }
-            previous = now;
+            SetWindowTextW(g_status, status.c_str());
         }
-        if (workers[0]->failed.load() || workers[1]->failed.load()) break;
+        return 0;
+    case WM_DESTROY:
+        KillTimer(hwnd, TIMER_ID);
+        StopCapture();
+        PostQuitMessage(0);
+        return 0;
     }
+    return DefWindowProcW(hwnd, message, wParam, lParam);
+}
+}
 
-    if (_kbhit()) _getch();
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
+    const wchar_t CLASS_NAME[] = L"PS3EyeCaptureWindow";
 
-    for (auto& worker : workers) {
-        worker->running.store(false);
-        worker->camera->stop();
+    WNDCLASSW wc = {};
+    wc.lpfnWndProc = WindowProc;
+    wc.hInstance = instance;
+    wc.lpszClassName = CLASS_NAME;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+    RegisterClassW(&wc);
+
+    HWND hwnd = CreateWindowExW(0, CLASS_NAME, L"PS3 Eye Capture",
+        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 650, 540,
+        nullptr, nullptr, instance, nullptr);
+    if (!hwnd) return 1;
+
+    ShowWindow(hwnd, showCommand);
+    UpdateWindow(hwnd);
+
+    MSG msg = {};
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
     }
-    for (auto& worker : workers) {
-        if (worker->thread.joinable()) worker->thread.join();
-    }
-
-    std::cout << "Stopped.\n";
-    return 0;
+    return static_cast<int>(msg.wParam);
 }
