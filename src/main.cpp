@@ -40,7 +40,7 @@ static void CaptureLoop(CameraWorker* worker) {
 }
 
 int main() {
-    std::cout << "PS3EyeCapture - dual camera diagnostic\n";
+    std::cout << "PS3EyeCapture - camera identification test\n";
     std::cout << "Target: 640x480 @ 60 FPS, BGR\n\n";
 
     ps3eye::camera::set_debug(true);
@@ -48,36 +48,55 @@ int main() {
 
     std::cout << "Detected PS3 Eye cameras: " << devices.size() << "\n";
     if (devices.size() < 2) {
-        std::cerr << "Two cameras are required for this test.\n";
+        std::cerr << "At least two cameras are required.\n";
         return 1;
     }
+
+    // usb_port() only returns a path after init() has opened the camera.
+    // Initialize each device briefly so we can identify all connected cameras.
+    std::vector<std::shared_ptr<ps3eye::camera>> available;
+    available.reserve(devices.size());
+
+    for (size_t i = 0; i < devices.size(); ++i) {
+        auto camera = devices[i];
+        const std::string label = "Camera " + std::to_string(i + 1);
+
+        std::cout << label << ": ";
+        if (!camera->init(ps3eye::res_VGA, 60, ps3eye::fmt_BGR)) {
+            const char* error = camera->error_string();
+            std::cout << "initialization failed";
+            if (error) std::cout << " (" << error << ")";
+            std::cout << "\n";
+            continue;
+        }
+
+        char port[256] = {};
+        const bool hasPort = camera->usb_port(port, sizeof(port));
+        std::cout << (hasPort ? port : "(USB port path unavailable)") << "\n";
+        available.push_back(camera);
+    }
+
+    if (available.size() < 2) {
+        std::cerr << "\nFewer than two cameras initialized successfully.\n";
+        return 2;
+    }
+
+    std::cout << "\nFor this test, capturing the first two available cameras.\n";
 
     std::vector<std::unique_ptr<CameraWorker>> workers;
     workers.reserve(2);
 
     for (size_t i = 0; i < 2; ++i) {
         auto worker = std::make_unique<CameraWorker>();
-        worker->camera = devices[i];
+        worker->camera = available[i];
         worker->label = "Camera " + std::to_string(i + 1);
 
-        char port[256] = {};
-        worker->camera->usb_port(port, sizeof(port));
-        std::cout << worker->label << " USB path: " << port << "\n";
-
-        if (!worker->camera->init(ps3eye::res_VGA, 60, ps3eye::fmt_BGR)) {
-            std::cerr << worker->label << " initialization failed: "
-                      << worker->camera->error_string() << "\n";
-            for (auto& started : workers) {
-                started->running.store(false);
-                started->camera->stop();
-                if (started->thread.joinable()) started->thread.join();
-            }
-            return 2;
-        }
-
         if (!worker->camera->start()) {
-            std::cerr << worker->label << " start failed: "
-                      << worker->camera->error_string() << "\n";
+            const char* error = worker->camera->error_string();
+            std::cerr << worker->label << " start failed";
+            if (error) std::cerr << ": " << error;
+            std::cerr << "\n";
+
             worker->camera->stop();
             for (auto& started : workers) {
                 started->running.store(false);
@@ -112,8 +131,6 @@ int main() {
 
     if (_kbhit()) _getch();
 
-    // Stop the camera streams before joining, so a thread blocked in get_frame
-    // has a chance to be released by the upstream camera implementation.
     for (auto& worker : workers) {
         worker->running.store(false);
         worker->camera->stop();
