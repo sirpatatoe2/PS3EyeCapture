@@ -16,7 +16,7 @@ constexpr int ID_CAMERA_BASE = 1000;
 constexpr int ID_START_STOP = 2000;
 constexpr int ID_STATUS = 2001;
 constexpr int ID_HINT = 2002;
-constexpr UINT_PTR TIMER_ID = 1;
+constexpr UINT_PTR PREVIEW_TIMER_ID = 1;\nconstexpr UINT_PTR FPS_TIMER_ID = 2;
 
 struct CameraEntry {
     std::shared_ptr<ps3eye::camera> camera;
@@ -257,7 +257,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             SetWindowTextW(g_status, L"No PS3 Eye cameras initialized. Check USB connections and driver.");
         }
         UpdateCameraButtons();
-        SetTimer(hwnd, TIMER_ID, 33, nullptr);
+        SetTimer(hwnd, PREVIEW_TIMER_ID, 33, nullptr);\n        SetTimer(hwnd, FPS_TIMER_ID, 1000, nullptr);
         return 0;
     }
     case WM_DRAWITEM:
@@ -283,11 +283,12 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         break;
     }
     case WM_TIMER:
-        if (wParam == TIMER_ID) {
+        if (wParam == PREVIEW_TIMER_ID) {
             for (const auto& entry : g_cameras) {
                 if (entry->streaming && entry->button) InvalidateRect(entry->button, nullptr, FALSE);
             }
-            if (g_capturing) {
+        }
+        if (wParam == FPS_TIMER_ID && g_capturing) {
                 std::wstring status;
                 for (size_t i = 0; i < g_cameras.size(); ++i) {
                     const auto& entry = g_cameras[i];
@@ -300,12 +301,11 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
                     status += std::to_wstring(fps);
                     status += L" FPS";
                 }
-                SetWindowTextW(g_status, status.c_str());
-            }
+            SetWindowTextW(g_status, status.c_str());
         }
         return 0;
     case WM_DESTROY:
-        KillTimer(hwnd, TIMER_ID);
+        KillTimer(hwnd, PREVIEW_TIMER_ID);\n        KillTimer(hwnd, FPS_TIMER_ID);
         StopCapture();
         PostQuitMessage(0);
         return 0;
