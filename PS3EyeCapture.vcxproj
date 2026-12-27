@@ -34,10 +34,5 @@
   </ItemDefinitionGroup>
   <ItemGroup><ClCompile Include="src\main.cpp" /></ItemGroup>
   <ItemGroup><ClInclude Include="vendor\PS3EyeDirectShow\PS3EYEDriver\ps3eye.hpp" /></ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="vendor\PS3EyeDirectShow\PS3EyeDriverMSVC\PS3EyeDriverMSVC.vcxproj">
-      <Project>{81A685B5-2A00-4C6C-98A3-7CFBEFB1D36C}</Project>
-    </ProjectReference>
-  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>
