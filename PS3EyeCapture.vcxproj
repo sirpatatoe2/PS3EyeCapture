@@ -27,7 +27,7 @@
       <AdditionalIncludeDirectories>$(ProjectDir)vendor\PS3EyeDirectShow\PS3EYEDriver;$(ProjectDir)vendor\PS3EyeDirectShow\libusb\libusb;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
-      <SubSystem>Console</SubSystem>
+      <SubSystem>Windows</SubSystem>
       <AdditionalDependencies>PS3EyeDriverMSVC.lib;libusb-1.0.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>$(SolutionDir)vendor\PS3EyeDirectShow\x64\$(Configuration);$(ProjectDir)vendor\PS3EyeDirectShow\libusb\build\v143\x64\$(Configuration)\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
