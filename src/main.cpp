@@ -99,6 +99,7 @@ void StartCapture() {
     for (const auto& entry : g_cameras) if (entry->selected) ++selected;
     if (selected != 2 || g_capturing) return;
 
+    g_capturing = true;
     for (auto& entry : g_cameras) {
         if (!entry->selected) continue;
         if (!entry->camera->start()) {
@@ -117,7 +118,6 @@ void StartCapture() {
         entry->thread = std::thread(CaptureLoop, entry.get());
     }
 
-    g_capturing = true;
     SetWindowTextW(g_status, L"Capturing from both selected cameras...");
     UpdateCameraButtons();
 }
