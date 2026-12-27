@@ -1,0 +1,3 @@
+[submodule "vendor/PS3EyeDirectShow"]
+	path = vendor/PS3EyeDirectShow
+	url = https://github.com/AllanCat/PS3EyeDirectShow.git
