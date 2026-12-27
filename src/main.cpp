@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -26,6 +27,9 @@ struct CameraEntry {
     std::atomic<unsigned long long> frames{ 0 };
     std::thread thread;
     HWND button = nullptr;
+    std::mutex frameMutex;
+    std::vector<uint8_t> latestFrame;
+    bool hasFrame = false;
 };
 
 std::vector<std::unique_ptr<CameraEntry>> g_cameras;
@@ -46,22 +50,99 @@ void CaptureLoop(CameraEntry* entry) {
             entry->running.store(false);
             break;
         }
+        {
+            std::lock_guard<std::mutex> lock(entry->frameMutex);
+            entry->latestFrame = frame;
+            entry->hasFrame = true;
+        }
         entry->frames.fetch_add(1);
     }
 }
 
+void DrawCameraTile(const DRAWITEMSTRUCT* draw) {
+    const size_t index = static_cast<size_t>(draw->CtlID - ID_CAMERA_BASE);
+    if (index >= g_cameras.size()) return;
+    CameraEntry& entry = *g_cameras[index];
+
+    HDC dc = draw->hDC;
+    RECT rect = draw->rcItem;
+    const int width = rect.right - rect.left;
+    const int height = rect.bottom - rect.top;
+
+    HBRUSH background = CreateSolidBrush(RGB(28, 32, 38));
+    FillRect(dc, &rect, background);
+    DeleteObject(background);
+
+    bool drewFrame = false;
+    if (entry.streaming) {
+        std::lock_guard<std::mutex> lock(entry.frameMutex);
+        if (entry.hasFrame && !entry.latestFrame.empty()) {
+            BITMAPINFO bitmap = {};
+            bitmap.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+            bitmap.bmiHeader.biWidth = entry.camera->width();
+            bitmap.bmiHeader.biHeight = -entry.camera->height();
+            bitmap.bmiHeader.biPlanes = 1;
+            bitmap.bmiHeader.biBitCount = static_cast<WORD>(entry.camera->bytes_per_pixel() * 8);
+            bitmap.bmiHeader.biCompression = BI_RGB;
+
+            SetStretchBltMode(dc, HALFTONE);
+            StretchDIBits(dc, rect.left + 2, rect.top + 2, width - 4, height - 4,
+                0, 0, entry.camera->width(), entry.camera->height(),
+                entry.latestFrame.data(), &bitmap, DIB_RGB_COLORS, SRCCOPY);
+            drewFrame = true;
+        }
+    }
+
+    if (!drewFrame) {
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(225, 230, 235));
+        HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+        HFONT oldFont = static_cast<HFONT>(SelectObject(dc, font));
+
+        std::string title = "CAMERA " + std::to_string(index + 1);
+        std::string detail = entry.port.empty() ? "USB path unavailable" : entry.port;
+        std::string state = entry.selected ? "SELECTED" : "Click to select";
+
+        RECT textRect = rect;
+        textRect.top += 24;
+        DrawTextA(dc, title.c_str(), -1, &textRect, DT_CENTER | DT_SINGLELINE);
+        textRect.top += 28;
+        DrawTextA(dc, detail.c_str(), -1, &textRect, DT_CENTER | DT_SINGLELINE);
+        textRect.top += 24;
+        DrawTextA(dc, state.c_str(), -1, &textRect, DT_CENTER | DT_SINGLELINE);
+
+        SelectObject(dc, oldFont);
+    }
+    else {
+        RECT label = rect;
+        label.top = label.bottom - 24;
+        HBRUSH shade = CreateSolidBrush(RGB(15, 18, 22));
+        FillRect(dc, &label, shade);
+        DeleteObject(shade);
+
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(255, 255, 255));
+        const std::string caption = "CAMERA " + std::to_string(index + 1) +
+            "  |  " + entry.port;
+        DrawTextA(dc, caption.c_str(), -1, &label,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    }
+
+    const COLORREF borderColor = entry.selected ? RGB(40, 170, 95) : RGB(105, 112, 120);
+    HPEN pen = CreatePen(PS_SOLID, entry.selected ? 3 : 1, borderColor);
+    HGDIOBJ oldPen = SelectObject(dc, pen);
+    HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
+    Rectangle(dc, rect.left, rect.top, rect.right, rect.bottom);
+    SelectObject(dc, oldBrush);
+    SelectObject(dc, oldPen);
+    DeleteObject(pen);
+}
+
 void UpdateCameraButtons() {
     int selected = 0;
-    for (size_t i = 0; i < g_cameras.size(); ++i) {
-        auto& entry = *g_cameras[i];
-        if (entry.selected) ++selected;
-
-        std::string caption = "CAMERA " + std::to_string(i + 1) + "\r\n";
-        caption += entry.port.empty() ? "USB path unavailable" : entry.port;
-        caption += "\r\n";
-        caption += entry.streaming ? "STREAMING" : (entry.selected ? "SELECTED" : "Click to select");
-        SetWindowTextA(entry.button, caption.c_str());
-        EnableWindow(entry.button, !g_capturing);
+    for (const auto& entry : g_cameras) {
+        if (entry->selected) ++selected;
+        if (entry->button) InvalidateRect(entry->button, nullptr, TRUE);
     }
 
     if (g_hint) {
@@ -87,6 +168,11 @@ void StopCapture() {
     for (auto& entry : g_cameras) {
         if (entry->thread.joinable()) entry->thread.join();
         entry->streaming = false;
+        {
+            std::lock_guard<std::mutex> lock(entry->frameMutex);
+            entry->hasFrame = false;
+            entry->latestFrame.clear();
+        }
     }
 
     g_capturing = false;
@@ -151,7 +237,7 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             const int col = static_cast<int>(i % 2);
             const int row = static_cast<int>(i / 2);
             g_cameras[i]->button = CreateWindowA("BUTTON", "",
-                WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON | BS_MULTILINE,
+                WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
                 left + col * (tileW + gap), top + row * (tileH + gap),
                 tileW, tileH, hwnd, reinterpret_cast<HMENU>(ID_CAMERA_BASE + i),
                 GetModuleHandleW(nullptr), nullptr);
@@ -171,9 +257,12 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
             SetWindowTextW(g_status, L"No PS3 Eye cameras initialized. Check USB connections and driver.");
         }
         UpdateCameraButtons();
-        SetTimer(hwnd, TIMER_ID, 1000, nullptr);
+        SetTimer(hwnd, TIMER_ID, 33, nullptr);
         return 0;
     }
+    case WM_DRAWITEM:
+        DrawCameraTile(reinterpret_cast<DRAWITEMSTRUCT*>(lParam));
+        return TRUE;
     case WM_COMMAND: {
         const int id = LOWORD(wParam);
         if (id == ID_START_STOP) {
@@ -194,20 +283,25 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lPara
         break;
     }
     case WM_TIMER:
-        if (wParam == TIMER_ID && g_capturing) {
-            std::wstring status = L"";
-            int cameraNumber = 0;
+        if (wParam == TIMER_ID) {
             for (const auto& entry : g_cameras) {
-                if (!entry->streaming) continue;
-                const auto fps = entry->frames.exchange(0);
-                if (!status.empty()) status += L"     ";
-                status += L"Camera ";
-                status += std::to_wstring(++cameraNumber);
-                status += L": ";
-                status += std::to_wstring(fps);
-                status += L" FPS";
+                if (entry->streaming && entry->button) InvalidateRect(entry->button, nullptr, FALSE);
             }
-            SetWindowTextW(g_status, status.c_str());
+            if (g_capturing) {
+                std::wstring status;
+                for (size_t i = 0; i < g_cameras.size(); ++i) {
+                    const auto& entry = g_cameras[i];
+                    if (!entry->streaming) continue;
+                    const auto fps = entry->frames.exchange(0);
+                    if (!status.empty()) status += L"     ";
+                    status += L"Camera ";
+                    status += std::to_wstring(i + 1);
+                    status += L": ";
+                    status += std::to_wstring(fps);
+                    status += L" FPS";
+                }
+                SetWindowTextW(g_status, status.c_str());
+            }
         }
         return 0;
     case WM_DESTROY:
