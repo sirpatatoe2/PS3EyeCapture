@@ -64,13 +64,35 @@ foreach ($name in @("README.md", "DRIVER_SETUP.md", "THIRD_PARTY_NOTICES.md", "I
 # Include source for the application, virtual camera driver, and upstream libraries.
 $sourceRoot = Join-Path $staging "source"
 New-Item -ItemType Directory -Force -Path $sourceRoot | Out-Null
+function Copy-SourceTree {
+    param(
+        [Parameter(Mandatory = $true)][string]$Source,
+        [Parameter(Mandatory = $true)][string]$Destination
+    )
+
+    New-Item -ItemType Directory -Force -Path $Destination | Out-Null
+    foreach ($item in Get-ChildItem -LiteralPath $Source -Force) {
+        # Skip repository metadata and IDE caches before copying. Removing them
+        # after Copy-Item is too late when Visual Studio has a .vs index locked.
+        if ($item.Name -in @(".git", ".vs")) {
+            continue
+        }
+
+        $target = Join-Path $Destination $item.Name
+        if ($item.PSIsContainer) {
+            Copy-SourceTree -Source $item.FullName -Destination $target
+        }
+        else {
+            Copy-Item -LiteralPath $item.FullName -Destination $target -Force
+        }
+    }
+}
+
 foreach ($relativePath in $requiredSourcePaths) {
     $sourcePath = Join-Path $PSScriptRoot $relativePath
     $destinationPath = Join-Path $sourceRoot $relativePath
     if (Test-Path -LiteralPath $sourcePath -PathType Container) {
-        New-Item -ItemType Directory -Force -Path $destinationPath | Out-Null
-        Get-ChildItem -LiteralPath $sourcePath -Force |
-            Copy-Item -Destination $destinationPath -Recurse -Force
+        Copy-SourceTree -Source $sourcePath -Destination $destinationPath
     }
     else {
         $parent = Split-Path -Parent $destinationPath
