@@ -21,9 +21,14 @@ if (-not (Test-Path -LiteralPath $vswherePath)) {
     throw "Visual Studio 2022 was not found. Install Visual Studio 2022 with Desktop development with C++ and the Windows Driver Kit (WDK)."
 }
 
-$msbuildCandidates = @(
+$enterpriseMsbuildCandidates = @(
+    & $vswherePath -products "Microsoft.VisualStudio.Product.Enterprise" -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe" 2>$null
+)
+$allMsbuildCandidates = @(
+    $enterpriseMsbuildCandidates
     & $vswherePath -latest -products "*" -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe" 2>$null
 )
+$msbuildCandidates = $allMsbuildCandidates | Select-Object -Unique
 $msbuildPath = $msbuildCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
 if (-not $msbuildPath) {
     throw "MSBuild.exe was not found in the Visual Studio installation."
