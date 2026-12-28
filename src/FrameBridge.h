@@ -67,7 +67,7 @@ public:
         // runs in the interactive user session. Give both principals access.
         PSECURITY_DESCRIPTOR securityDescriptor = nullptr;
         if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                L"D:(A;;GA;;;SY)(A;;GA;;;AU)",
+                L"D:(A;;GA;;;SY)(A;;GA;;;IU)",
                 SDDL_REVISION_1, &securityDescriptor, nullptr)) {
             const DWORD error = GetLastError();
             wchar_t message[160]{};
