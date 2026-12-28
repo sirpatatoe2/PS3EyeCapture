@@ -35,6 +35,41 @@ else {
 if (-not (Test-Path $libusbSolution)) {
     throw "The upstream checkout is present, but the expected libusb solution is missing: $libusbSolution"
 }
+
+
+# Clone the matching AvsCamera virtual-camera driver source.
+$driverBranch = "feature/ps3eye-frame-bridge"
+$driverRepo = Join-Path $vendor "avscamera_driver"
+if (-not (Test-Path (Join-Path $driverRepo ".git"))) {
+    if (Test-Path $driverRepo) {
+        $items = @(Get-ChildItem -Force $driverRepo -ErrorAction SilentlyContinue)
+        if ($items.Count -gt 0) {
+            throw "The folder $driverRepo already exists but is not the expected Git checkout. Rename it and run setup.ps1 again."
+        }
+        Remove-Item -Force $driverRepo
+    }
+
+    Write-Host "Cloning the companion AvsCamera driver source..."
+    git clone --branch $driverBranch --single-branch https://github.com/sirpatatoe2/avscamera_driver.git $driverRepo
+    if ($LASTEXITCODE -ne 0) { throw "Cloning the AvsCamera driver source failed." }
+}
+else {
+    $currentBranch = (& git -C $driverRepo branch --show-current).Trim()
+    if ($currentBranch -ne $driverBranch) {
+        throw "The AvsCamera checkout is on branch '$currentBranch'. Expected '$driverBranch'. Check it manually before building."
+    }
+
+    $driverStatus = @(& git -C $driverRepo status --porcelain)
+    if ($driverStatus.Count -eq 0) {
+        Write-Host "Updating the AvsCamera driver source..."
+        git -C $driverRepo pull --ff-only origin $driverBranch
+        if ($LASTEXITCODE -ne 0) { throw "Updating the AvsCamera driver source failed." }
+    }
+    else {
+        Write-Warning "The AvsCamera source has local changes. They were left untouched; review and update that checkout manually before building."
+    }
+}
+
 if (-not (Test-Path $captureSolution)) {
     throw "PS3EyeCapture.sln was not found."
 }
