@@ -48,6 +48,7 @@ Recipients of the prepared ZIP do not need Visual Studio or the WDK. They do nee
 - Install-Driver.ps1 — imports the public certificate and stages/installs the driver.
 - Package-Release.ps1 — creates a shareable ZIP.
 - DRIVER_SETUP.md — detailed installation, security, and troubleshooting guide.
+- THIRD_PARTY_NOTICES.md — upstream licenses and redistribution notes.
 
 ## Source projects
 
