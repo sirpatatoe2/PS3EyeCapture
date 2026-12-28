@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "ps3eye.hpp"
+#include "FrameBridge.h"
 
 namespace {
 constexpr int ID_CAMERA_BASE = 1000;
@@ -31,6 +32,7 @@ struct CameraEntry {
     std::mutex frameMutex;
     std::vector<uint8_t> latestFrame;
     bool hasFrame = false;
+    int bridgeSlot = -1;
 };
 
 std::vector<std::unique_ptr<CameraEntry>> g_cameras;
@@ -38,6 +40,7 @@ HWND g_startStop = nullptr;
 HWND g_status = nullptr;
 HWND g_hint = nullptr;
 bool g_capturing = false;
+ps3eye_bridge::Publisher g_frameBridge;
 
 void CaptureLoop(CameraEntry* entry) {
     const size_t frameBytes =
@@ -55,6 +58,13 @@ void CaptureLoop(CameraEntry* entry) {
             std::lock_guard<std::mutex> lock(entry->frameMutex);
             entry->latestFrame = frame;
             entry->hasFrame = true;
+        }
+        if (entry->bridgeSlot >= 0) {
+            const DWORD stride = static_cast<DWORD>(entry->camera->width() *
+                entry->camera->bytes_per_pixel());
+            g_frameBridge.Publish(static_cast<DWORD>(entry->bridgeSlot),
+                frame.data(), static_cast<DWORD>(entry->camera->width()),
+                static_cast<DWORD>(entry->camera->height()), stride);
         }
         entry->frames.fetch_add(1);
     }
@@ -169,6 +179,10 @@ void StopCapture() {
     for (auto& entry : g_cameras) {
         if (entry->thread.joinable()) entry->thread.join();
         entry->streaming = false;
+        if (entry->bridgeSlot >= 0) {
+            g_frameBridge.SetActive(static_cast<DWORD>(entry->bridgeSlot), false);
+            entry->bridgeSlot = -1;
+        }
         {
             std::lock_guard<std::mutex> lock(entry->frameMutex);
             entry->hasFrame = false;
@@ -176,6 +190,7 @@ void StopCapture() {
         }
     }
 
+    g_frameBridge.Close();
     g_capturing = false;
     SetWindowTextW(g_status, L"Capture stopped.");
     UpdateCameraButtons();
@@ -186,9 +201,18 @@ void StartCapture() {
     for (const auto& entry : g_cameras) if (entry->selected) ++selected;
     if (selected != 2 || g_capturing) return;
 
+    if (!g_frameBridge.Open()) {
+        MessageBoxW(nullptr, L"Could not create the PS3 Eye shared-memory frame bridge.",
+            L"PS3EyeCapture", MB_ICONERROR | MB_OK);
+        return;
+    }
+
     g_capturing = true;
+    int nextBridgeSlot = 0;
     for (auto& entry : g_cameras) {
+        entry->bridgeSlot = -1;
         if (!entry->selected) continue;
+        entry->bridgeSlot = nextBridgeSlot++;
         if (!entry->camera->start()) {
             const char* error = entry->camera->error_string();
             std::string message = "Could not start camera ";
@@ -205,7 +229,7 @@ void StartCapture() {
         entry->thread = std::thread(CaptureLoop, entry.get());
     }
 
-    SetWindowTextW(g_status, L"Capturing from both selected cameras...");
+    SetWindowTextW(g_status, L"Streaming: slot 0 -> RFC, slot 1 -> FFC.");
     UpdateCameraButtons();
 }
 
