@@ -20,6 +20,29 @@ foreach ($name in @("avscamera.inf", "avscamera.cat", "AvsCamera.sys", "AvsCamer
     }
 }
 
+# Package the complete corresponding source snapshot alongside the executable.
+# This includes the checked-out upstream dependencies and their license files.
+$requiredSourcePaths = @(
+    "src",
+    "vendor\PS3EyeDirectShow",
+    "vendor\avscamera_driver",
+    "PS3EyeCapture.sln",
+    "PS3EyeCapture.vcxproj",
+    "setup.ps1",
+    "Build-DriverPackage.ps1",
+    "Install-Driver.ps1",
+    "Package-Release.ps1",
+    "README.md",
+    "DRIVER_SETUP.md",
+    "THIRD_PARTY_NOTICES.md"
+)
+foreach ($relativePath in $requiredSourcePaths) {
+    $sourcePath = Join-Path $PSScriptRoot $relativePath
+    if (-not (Test-Path -LiteralPath $sourcePath)) {
+        throw "Cannot create a source-complete release. Required source item missing: $sourcePath. Run setup.ps1 first and review its output."
+    }
+}
+
 $dist = Join-Path $PSScriptRoot "dist"
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 $releaseName = "PS3EyeCapture-" + (Get-Date -Format "yyyyMMdd-HHmmss")
@@ -33,32 +56,77 @@ $stagedDriver = Join-Path $staging "driver-package"
 New-Item -ItemType Directory -Force -Path $stagedDriver | Out-Null
 Get-ChildItem -LiteralPath $DriverPackagePath -File | Copy-Item -Destination $stagedDriver -Force
 
-foreach ($name in @("README.md", "DRIVER_SETUP.md", "Install-Driver.ps1")) {
+# Installation scripts and user-facing documentation.
+foreach ($name in @("README.md", "DRIVER_SETUP.md", "THIRD_PARTY_NOTICES.md", "Install-Driver.ps1")) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $staging -Force
+}
+
+# Include source for the application, virtual camera driver, and upstream libraries.
+$sourceRoot = Join-Path $staging "source"
+New-Item -ItemType Directory -Force -Path $sourceRoot | Out-Null
+foreach ($relativePath in $requiredSourcePaths) {
+    $sourcePath = Join-Path $PSScriptRoot $relativePath
+    $destinationPath = Join-Path $sourceRoot $relativePath
+    $parent = Split-Path -Parent $destinationPath
+    if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+    Copy-Item -LiteralPath $sourcePath -Destination $destinationPath -Recurse -Force
+}
+
+# Remove repository metadata and Visual Studio caches while retaining checked-out
+# upstream source code, submodule working trees, project files, and license texts.
+$gitDirectories = @(Get-ChildItem -LiteralPath $sourceRoot -Directory -Force -Recurse |
+    Where-Object { $_.Name -eq ".git" } |
+    Sort-Object { $_.FullName.Length } -Descending)
+foreach ($directory in $gitDirectories) {
+    if (Test-Path -LiteralPath $directory.FullName) {
+        Remove-Item -LiteralPath $directory.FullName -Recurse -Force
+    }
+}
+$gitFiles = @(Get-ChildItem -LiteralPath $sourceRoot -File -Force -Recurse |
+    Where-Object { $_.Name -eq ".git" })
+foreach ($file in $gitFiles) {
+    Remove-Item -LiteralPath $file.FullName -Force
+}
+$vsDirectories = @(Get-ChildItem -LiteralPath $sourceRoot -Directory -Force -Recurse |
+    Where-Object { $_.Name -eq ".vs" } |
+    Sort-Object { $_.FullName.Length } -Descending)
+foreach ($directory in $vsDirectories) {
+    if (Test-Path -LiteralPath $directory.FullName) {
+        Remove-Item -LiteralPath $directory.FullName -Recurse -Force
+    }
 }
 
 $firstRun = @'
 PS3EyeCapture - first run
 
-1. Open an elevated PowerShell in this folder and run:
-   .\Install-Driver.ps1 -EnableTestSigning
+1. Extract this ZIP to a normal folder.
+2. Run .\Install-Driver.ps1 -EnableTestSigning from PowerShell.
+3. Restart Windows if prompted, then run .\Install-Driver.ps1 again.
+4. Complete the Add Hardware wizard if it opens. Select the INF in
+   .\driver-package and choose "PS3Eye Capture Virtual Camera".
+5. Make sure both physical PS3 Eye devices have the compatible libusb-win32
+   USB driver installed.
+6. Launch PS3EyeCapture.exe as Administrator and keep it open.
 
-2. Restart Windows when prompted. Then run:
-   .\Install-Driver.ps1
-
-3. If the Add Hardware wizard opens, add "PS3Eye Capture Virtual Camera"
-   using the INF in .\driver-package.
-
-4. Make sure the PS3 Eye USB devices have the compatible libusb-win32
-   driver installed, then run PS3EyeCapture.exe as Administrator.
-
-The AvsCamera driver is test-signed and is intended for development/testing.
-See DRIVER_SETUP.md for details.
+The current AvsCamera driver is test-signed for development/testing.
+Test Mode changes Windows boot security behavior. Do not enable it on a
+managed/work PC without approval. See DRIVER_SETUP.md and
+THIRD_PARTY_NOTICES.md for details.
 '@
 Set-Content -LiteralPath (Join-Path $staging "RUN_FIRST.txt") -Value $firstRun -Encoding UTF8
+
+$sourceNote = @'
+Corresponding source for this release is included in the .\source folder.
+It includes PS3EyeCapture, the companion AvsCamera driver sources, the
+checked-out upstream PS3 Eye dependencies, and their license texts.
+The source snapshot is included so recipients can inspect and rebuild the
+same source components. See source\THIRD_PARTY_NOTICES.md.
+'@
+Set-Content -LiteralPath (Join-Path $staging "SOURCE_CODE.txt") -Value $sourceNote -Encoding UTF8
 
 $zipPath = Join-Path $dist ($releaseName + ".zip")
 Compress-Archive -Path (Join-Path $staging "*") -DestinationPath $zipPath -Force
 
 Write-Host "Shareable release bundle created:" -ForegroundColor Green
 Write-Host $zipPath
+Write-Host "Includes the installer, signed driver package, application, documentation, and corresponding source snapshot."
