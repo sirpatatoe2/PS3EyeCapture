@@ -9,7 +9,7 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 $vendor = Join-Path $root "vendor"
 $upstream = Join-Path $vendor "PS3EyeDirectShow"
 $libusbSolution = Join-Path $upstream "libusb\msvc\libusb.sln"
-$ps3EyeDriverSolution = Join-Path $upstream "PS3EYEDriver\PS3EyeDriverMSVC.sln"
+$ps3EyeDriverSolution = Join-Path $upstream "PS3EyeDriverMSVC.sln"
 $captureSolution = Join-Path $root "PS3EyeCapture.sln"
 
 New-Item -ItemType Directory -Force -Path $vendor | Out-Null
