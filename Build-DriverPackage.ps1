@@ -49,7 +49,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 # The WDK package project emits the installable package here.
-$packageOutput = Join-Path $DriverSourcePath "avstream\avscamera\x64\Release\package"
+$packageOutput = Join-Path $DriverSourcePath "avstream\avscamera\Package\x64\Release\package"
 if (-not (Test-Path -LiteralPath $packageOutput)) {
     throw "The build completed but the expected package folder was not created: $packageOutput"
 }
