@@ -9,6 +9,7 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 $vendor = Join-Path $root "vendor"
 $upstream = Join-Path $vendor "PS3EyeDirectShow"
 $libusbSolution = Join-Path $upstream "libusb\msvc\libusb.sln"
+$ps3EyeDriverSolution = Join-Path $upstream "PS3EYEDriver\PS3EyeDriverMSVC.sln"
 $captureSolution = Join-Path $root "PS3EyeCapture.sln"
 
 New-Item -ItemType Directory -Force -Path $vendor | Out-Null
@@ -37,6 +38,9 @@ else {
 
 if (-not (Test-Path $libusbSolution)) {
     throw "The upstream checkout is present, but the expected libusb solution is missing: $libusbSolution"
+}
+if (-not (Test-Path $ps3EyeDriverSolution)) {
+    throw "The upstream checkout is present, but the PS3 Eye driver solution is missing: $ps3EyeDriverSolution"
 }
 
 
@@ -84,8 +88,8 @@ if (-not (Test-Path $captureSolution)) {
 Write-Host ""
 Write-Host "Dependencies downloaded successfully."
 Write-Host "Next:"
-Write-Host "  1. Open $libusbSolution in Visual Studio."
-Write-Host "  2. Select Release | x64 and build libusb."
+Write-Host "  1. Open $libusbSolution in Visual Studio; build libusb_static as Release | x64."
+Write-Host "  2. Open $ps3EyeDriverSolution; build PS3EyeDriverMSVC as Release | x64."
 Write-Host "  3. Open $captureSolution."
 Write-Host "  4. Select Release | x64 and build PS3EyeCapture."
 Write-Host ""
