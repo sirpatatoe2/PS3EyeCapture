@@ -9,3 +9,6 @@
 *.ilk
 *.obj
 *.pch
+
+/driver-package/
+/dist/
