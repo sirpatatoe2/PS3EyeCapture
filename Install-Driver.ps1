@@ -77,8 +77,13 @@ if ($LASTEXITCODE -ne 0) {
 # built-in Add Hardware wizard.
 $rootDeviceExists = $false
 try {
-    $rootDevices = @(Get-CimInstance -ClassName Win32_PnPEntity -ErrorAction Stop | Where-Object {
-        $_.PNPDeviceID -like "ROOT\AVSCAMERA\*"
+    # Root-enumerated camera devices may be reported by Windows under ROOT\CAMERA,
+    # even though the installed INF hardware ID is Root\AvsCamera. Match the
+    # device name as well so unrelated ROOT\CAMERA devices (for example Iriun)
+    # are not mistaken for this virtual camera.
+    $rootDevices = @(Get-PnpDevice -Class Camera -ErrorAction Stop | Where-Object {
+        ($_.InstanceId -like "ROOT\AVSCAMERA\*" -or $_.InstanceId -like "ROOT\CAMERA\*") -and
+        ($_.FriendlyName -like "*PS3Eye Capture*" -or $_.FriendlyName -like "*AvsCamera*")
     })
     $rootDeviceExists = $rootDevices.Count -gt 0
 }
