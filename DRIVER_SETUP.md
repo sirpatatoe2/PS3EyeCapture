@@ -66,7 +66,7 @@ Building requires Windows 10/11 x64, Visual Studio 2022 with Desktop development
 
    This creates a timestamped ZIP under dist. Share that ZIP, not the source build folders.
 
-A recipient of the prepared ZIP does not need Visual Studio or the WDK; those are build-time requirements. They still need to complete the Test Mode/certificate installation steps above.
+A recipient of the prepared ZIP does not need Visual Studio or the WDK; those are build-time requirements. The release ZIP includes a source snapshot and third-party license texts. Review THIRD_PARTY_NOTICES.md before redistributing it; PS3EyeDirectShow is GPLv3-licensed and the app's combined binary may carry corresponding source obligations. Recipients still need to complete the Test Mode/certificate installation steps above.
 
 ## Troubleshooting
 
