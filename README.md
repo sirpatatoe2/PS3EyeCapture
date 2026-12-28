@@ -8,10 +8,11 @@ A small Windows console prototype for testing two PlayStation 3 Eye cameras thro
 - Attempts to initialize the first two at 640x480, 60 FPS, BGR.
 - Captures frames on one worker thread per camera.
 - Reports per-camera frame rates.
+- Publishes the latest BGR frames to a named shared-memory bridge for the companion AvsCamera Device MFT. Slot 0 is the RFC (rear) feed; slot 1 is the FFC (front) feed.
 
 ## Important limitation
 
-**This is a capture diagnostic, not a virtual-camera driver.** It does not register Media Foundation camera devices and will not, by itself, make the cameras appear in CapAMo. On Windows 10, exposing user-mode capture as independent Media Foundation camera endpoints requires an appropriate supported camera driver/bridge. This project deliberately does not install a kernel driver.
+**This application is the user-mode capture side of the bridge, not a virtual-camera driver.** It does not register Media Foundation camera devices by itself. The companion `avscamera_driver` branch `feature/ps3eye-frame-bridge` reads the shared frames and supplies them through the existing AvsCamera endpoints. This project deliberately does not install or modify a kernel driver.
 
 ## Requirements
 
@@ -48,7 +49,7 @@ Open `PS3EyeCapture.sln`, select **Release | x64**, then build. If Visual Studio
 
 ## Run
 
-Run the built executable from a console. It should list detected cameras and report capture FPS. Press any key to stop.
+Run the built executable, select exactly two detected cameras, and click **Start capture**. Keep the application running while using the AvsCamera virtual cameras. The first selected device in the camera list is published as slot 0 (RFC); the second is slot 1 (FFC). Click **Stop capture** before closing the application.
 
 ## Safety
 
