@@ -6,11 +6,12 @@
 #include <Windows.h>
 #include <cstdint>
 #include <cstring>
+#include <cwchar>
 
 namespace ps3eye_bridge {
 
-constexpr wchar_t kMappingName[] = L"Local\\PS3EyeCaptureFramesV1";
-constexpr wchar_t kMutexName[] = L"Local\\PS3EyeCaptureFramesV1_Mutex";
+constexpr wchar_t kMappingName[] = L"Global\\PS3EyeCaptureFramesV1";
+constexpr wchar_t kMutexName[] = L"Global\\PS3EyeCaptureFramesV1_Mutex";
 constexpr DWORD kMagic = 0x42334550; // "PE3B"
 constexpr DWORD kVersion = 1;
 constexpr DWORD kFrameWidth = 640;
@@ -62,10 +63,21 @@ public:
         mapping_ = CreateFileMappingW(
             INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
             static_cast<DWORD>(sizeof(SharedFrameBuffer)), kMappingName);
-        if (!mapping_) return false;
+        if (!mapping_) {
+            wchar_t message[128]{};
+            swprintf_s(message, _countof(message),
+                L"CreateFileMappingW failed. Win32 error: %lu", GetLastError());
+            MessageBoxW(nullptr, message, L"PS3 Eye Capture", MB_OK | MB_ICONERROR);
+            return false;
+        }
 
         mutex_ = CreateMutexW(nullptr, FALSE, kMutexName);
         if (!mutex_) {
+            const DWORD error = GetLastError();
+            wchar_t message[128]{};
+            swprintf_s(message, _countof(message),
+                L"CreateMutexW failed. Win32 error: %lu", error);
+            MessageBoxW(nullptr, message, L"PS3 Eye Capture", MB_OK | MB_ICONERROR);
             Close();
             return false;
         }
@@ -74,11 +86,21 @@ public:
             MapViewOfFile(mapping_, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0,
                 sizeof(SharedFrameBuffer)));
         if (!view_) {
+            const DWORD error = GetLastError();
+            wchar_t message[128]{};
+            swprintf_s(message, _countof(message),
+                L"MapViewOfFile failed. Win32 error: %lu", error);
+            MessageBoxW(nullptr, message, L"PS3 Eye Capture", MB_OK | MB_ICONERROR);
             Close();
             return false;
         }
 
         if (!WaitForBridgeMutex(mutex_)) {
+            const DWORD error = GetLastError();
+            wchar_t message[128]{};
+            swprintf_s(message, _countof(message),
+                L"WaitForBridgeMutex failed. Win32 error: %lu", error);
+            MessageBoxW(nullptr, message, L"PS3 Eye Capture", MB_OK | MB_ICONERROR);
             Close();
             return false;
         }
