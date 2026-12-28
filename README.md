@@ -1,56 +1,55 @@
 # PS3EyeCapture
 
-A small Windows console prototype for testing two PlayStation 3 Eye cameras through the AllanCat PS3Eye driver library.
+PS3EyeCapture captures two PlayStation 3 Eye cameras and publishes their frames to the companion AvsCamera virtual-camera driver.
 
-## What this project does
+## What it provides
 
-- Enumerates connected PS3 Eye cameras.
-- Attempts to initialize the first two at 640x480, 60 FPS, BGR.
-- Captures frames on one worker thread per camera.
-- Reports per-camera frame rates.
-- Publishes the latest BGR frames to a named shared-memory bridge for the companion AvsCamera Device MFT. Slot 0 is the RFC (rear) feed; slot 1 is the FFC (front) feed.
+- Captures two PS3 Eye cameras at 640x480 / 60 FPS (when supported by the cameras and USB controller).
+- Publishes the selected cameras into shared-memory slots.
+- Exposes two Windows camera endpoints through the companion driver:
+  - **PS3Eye Capture 1** — RFC / shared-memory slot 0.
+  - **PS3Eye Capture 2** — FFC / shared-memory slot 1.
+- The virtual-camera endpoints can be selected in applications such as CapAMo.
 
-## Important limitation
+## Architecture
 
-**This application is the user-mode capture side of the bridge, not a virtual-camera driver.** It does not register Media Foundation camera devices by itself. The companion `avscamera_driver` branch `feature/ps3eye-frame-bridge` reads the shared frames and supplies them through the existing AvsCamera endpoints. This project deliberately does not install or modify a kernel driver.
+PS3 Eye cameras -> PS3EyeCapture.exe -> Global shared memory -> AvsCamera DMFT/driver -> Windows camera apps
 
-## Requirements
+This repository includes scripts for preparing the companion driver package, installing it, and creating a shareable ZIP.
 
-- Windows 10 x64.
-- Visual Studio 2022 with **Desktop development with C++**.
-- The Visual C++ v141 build tools may be needed because the upstream dependency uses toolset v141. Install them through Visual Studio Installer > Individual components.
-- PS3 Eye cameras supported by the upstream library.
-- The compatible libusb-win32 driver already installed for the cameras.
+## Quick install from a prepared ZIP
 
-## Clone
+1. Extract the ZIP.
+2. Open PowerShell in the extracted folder.
+3. Run Install-Driver.ps1 -EnableTestSigning and approve the Administrator prompt.
+4. Restart Windows if prompted, then run Install-Driver.ps1 again.
+5. Complete the Add Hardware wizard if it opens (see DRIVER_SETUP.md).
+6. Make sure each physical PS3 Eye has the compatible libusb-win32 USB driver installed.
+7. Launch PS3EyeCapture.exe **as Administrator** and keep it open while using the virtual cameras.
 
-Open PowerShell in the folder where you want the project and run:
+**Driver security note:** the current AvsCamera package is test-signed for development/testing, not production. Each recipient must enable Windows Test Mode and trust the included public AvsCamera.cer certificate. Do not enable Test Mode on a managed/work PC without approval. Never share a PFX or private signing key.
 
-```powershell
-git clone https://github.com/sirpatatoe2/PS3EyeCapture.git
-cd PS3EyeCapture
-```
+## Preparing a shareable ZIP
 
-Then download the upstream source dependency:
+Build requirements: Windows 10/11 x64, Visual Studio 2022 with Desktop development with C++, a compatible Windows Driver Kit (WDK), Git, and the compatible PS3 Eye USB driver for local testing.
 
-```powershell
-.\\setup.ps1
-```
+1. Clone the repository and run setup.ps1 to download both source dependencies.
+2. Build the upstream PS3 Eye dependency and PS3EyeCapture.sln in Visual Studio (Release | x64).
+3. Run Build-DriverPackage.ps1 to build and collect the signed AvsCamera INF/CAT/SYS/DMFT DLL and public certificate.
+4. Run Package-Release.ps1. It creates a timestamped shareable ZIP under dist.
 
-The setup script clones the upstream source and its nested dependencies into `vendor\\PS3EyeDirectShow`.
+Recipients of the prepared ZIP do not need Visual Studio or the WDK. They do need to install the test-signed virtual-camera driver and the PS3 Eye USB driver as described in DRIVER_SETUP.md.
 
-The upstream source is placed under `vendor/PS3EyeDirectShow`. Its own nested dependencies are fetched recursively.
+## Repository layout
 
-## Build status
+- src/ — capture app and shared-memory publisher.
+- setup.ps1 — downloads upstream PS3 Eye sources and the companion AvsCamera driver source.
+- Build-DriverPackage.ps1 — builds and collects the signed AvsCamera package.
+- Install-Driver.ps1 — imports the public certificate and stages/installs the driver.
+- Package-Release.ps1 — creates a shareable ZIP.
+- DRIVER_SETUP.md — detailed installation, security, and troubleshooting guide.
 
-This repository is an initial source project and has **not yet been compiled or hardware-tested**. The upstream project includes legacy Visual Studio project files and a libusb dependency; the exact build/link settings may need adjustment for the installed Visual Studio toolchain. Do not treat a successful clone as proof that the executable is ready.
+## Source projects
 
-Open `PS3EyeCapture.sln`, select **Release | x64**, then build. If Visual Studio reports missing v141 tools or a missing libusb library, share the exact error text so the project settings can be corrected for your machine.
-
-## Run
-
-Run the built executable, select exactly two detected cameras, and click **Start capture**. Keep the application running while using the AvsCamera virtual cameras. The first selected device in the camera list is published as slot 0 (RFC); the second is slot 1 (FFC). Click **Stop capture** before closing the application.
-
-## Safety
-
-This project does not install, replace, or modify Windows kernel drivers. It uses the already-installed USB driver and the upstream user-mode capture library.
+- Companion virtual-camera driver: https://github.com/sirpatatoe2/avscamera_driver
+- PS3 Eye capture dependency: https://github.com/AllanCat/PS3EyeDirectShow
