@@ -53,7 +53,7 @@ Building requires Windows 10/11 x64, Visual Studio 2022 with Desktop development
 
 1. Clone this repository and run setup.ps1. It downloads the PS3 Eye capture dependency (including its submodules) and the companion AvsCamera source into vendor.
 2. Open vendor\PS3EyeDirectShow\libusb\msvc\libusb.sln. Build the libusb_static project as Release | x64.
-3. Open vendor\PS3EyeDirectShow\PS3EYEDriver\PS3EyeDriverMSVC.sln. Build PS3EyeDriverMSVC as Release | x64.
+3. Open vendor\PS3EyeDirectShow\PS3EyeDriverMSVC.sln. Build PS3EyeDriverMSVC as Release | x64.
 4. Open PS3EyeCapture.sln, select Release | x64, and build.
 5. Run:
 
