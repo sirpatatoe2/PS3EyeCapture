@@ -13,11 +13,19 @@ $captureSolution = Join-Path $root "PS3EyeCapture.sln"
 
 New-Item -ItemType Directory -Force -Path $vendor | Out-Null
 
-if (-not (Test-Path (Join-Path $upstream ".git"))) {
+if (Test-Path -LiteralPath $libusbSolution) {
+    Write-Host "PS3 Eye upstream source is already present."
+    if (Test-Path (Join-Path $upstream ".git")) {
+        Write-Host "Updating the upstream submodules..."
+        git -C $upstream submodule update --init --recursive
+        if ($LASTEXITCODE -ne 0) { throw "Updating upstream submodules failed." }
+    }
+}
+else {
     if (Test-Path $upstream) {
         $items = @(Get-ChildItem -Force $upstream -ErrorAction SilentlyContinue)
         if ($items.Count -gt 0) {
-            throw "The folder $upstream already exists but is not the expected Git checkout. Rename that folder and run setup.ps1 again."
+            throw "The folder $upstream exists but is incomplete and is not a Git checkout. Rename it and run setup.ps1 again."
         }
         Remove-Item -Force $upstream
     }
@@ -25,11 +33,6 @@ if (-not (Test-Path (Join-Path $upstream ".git"))) {
     Write-Host "Cloning the PS3 Eye upstream source and its nested dependencies..."
     git clone --recurse-submodules https://github.com/AllanCat/PS3EyeDirectShow.git $upstream
     if ($LASTEXITCODE -ne 0) { throw "Cloning the upstream PS3 Eye source failed." }
-}
-else {
-    Write-Host "Updating the PS3 Eye upstream source and nested dependencies..."
-    git -C $upstream submodule update --init --recursive
-    if ($LASTEXITCODE -ne 0) { throw "Downloading upstream submodules failed." }
 }
 
 if (-not (Test-Path $libusbSolution)) {
@@ -40,11 +43,31 @@ if (-not (Test-Path $libusbSolution)) {
 # Clone the matching AvsCamera virtual-camera driver source.
 $driverBranch = "feature/ps3eye-frame-bridge"
 $driverRepo = Join-Path $vendor "avscamera_driver"
-if (-not (Test-Path (Join-Path $driverRepo ".git"))) {
+$driverPackageProject = Join-Path $driverRepo "avstream\avscamera\Package\package.VcxProj"
+if (Test-Path -LiteralPath $driverPackageProject) {
+    Write-Host "AvsCamera driver source is already present."
+    if (Test-Path (Join-Path $driverRepo ".git")) {
+        $currentBranch = (& git -C $driverRepo branch --show-current).Trim()
+        if ($currentBranch -ne $driverBranch) {
+            throw "The AvsCamera checkout is on branch '$currentBranch'. Expected '$driverBranch'. Check it manually before building."
+        }
+
+        $driverStatus = @(& git -C $driverRepo status --porcelain)
+        if ($driverStatus.Count -eq 0) {
+            Write-Host "Updating the AvsCamera driver source..."
+            git -C $driverRepo pull --ff-only origin $driverBranch
+            if ($LASTEXITCODE -ne 0) { throw "Updating the AvsCamera driver source failed." }
+        }
+        else {
+            Write-Warning "The AvsCamera source has local changes. They were left untouched; review and update that checkout manually before building."
+        }
+    }
+}
+else {
     if (Test-Path $driverRepo) {
         $items = @(Get-ChildItem -Force $driverRepo -ErrorAction SilentlyContinue)
         if ($items.Count -gt 0) {
-            throw "The folder $driverRepo already exists but is not the expected Git checkout. Rename it and run setup.ps1 again."
+            throw "The folder $driverRepo exists but is incomplete. Rename it and run setup.ps1 again."
         }
         Remove-Item -Force $driverRepo
     }
@@ -52,22 +75,6 @@ if (-not (Test-Path (Join-Path $driverRepo ".git"))) {
     Write-Host "Cloning the companion AvsCamera driver source..."
     git clone --branch $driverBranch --single-branch https://github.com/sirpatatoe2/avscamera_driver.git $driverRepo
     if ($LASTEXITCODE -ne 0) { throw "Cloning the AvsCamera driver source failed." }
-}
-else {
-    $currentBranch = (& git -C $driverRepo branch --show-current).Trim()
-    if ($currentBranch -ne $driverBranch) {
-        throw "The AvsCamera checkout is on branch '$currentBranch'. Expected '$driverBranch'. Check it manually before building."
-    }
-
-    $driverStatus = @(& git -C $driverRepo status --porcelain)
-    if ($driverStatus.Count -eq 0) {
-        Write-Host "Updating the AvsCamera driver source..."
-        git -C $driverRepo pull --ff-only origin $driverBranch
-        if ($LASTEXITCODE -ne 0) { throw "Updating the AvsCamera driver source failed." }
-    }
-    else {
-        Write-Warning "The AvsCamera source has local changes. They were left untouched; review and update that checkout manually before building."
-    }
 }
 
 if (-not (Test-Path $captureSolution)) {
