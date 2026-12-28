@@ -7,6 +7,9 @@
 #include <cstdint>
 #include <cstring>
 #include <cwchar>
+#include <sddl.h>
+
+#pragma comment(lib, "Advapi32.lib")
 
 namespace ps3eye_bridge {
 
@@ -60,23 +63,48 @@ public:
     bool Open() {
         if (view_) return true;
 
-        mapping_ = CreateFileMappingW(
-            INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
-            static_cast<DWORD>(sizeof(SharedFrameBuffer)), kMappingName);
-        if (!mapping_) {
-            wchar_t message[128]{};
+        // The camera DMFT runs as SYSTEM in Session 0 while this publisher
+        // runs in the interactive user session. Give both principals access.
+        PSECURITY_DESCRIPTOR securityDescriptor = nullptr;
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                L"D:(A;;GA;;;SY)(A;;GA;;;AU)",
+                SDDL_REVISION_1, &securityDescriptor, nullptr)) {
+            const DWORD error = GetLastError();
+            wchar_t message[160]{};
             swprintf_s(message, _countof(message),
-                L"CreateFileMappingW failed. Win32 error: %lu", GetLastError());
+                L"Security descriptor creation failed. Win32 error: %lu", error);
             MessageBoxW(nullptr, message, L"PS3 Eye Capture", MB_OK | MB_ICONERROR);
             return false;
         }
 
-        mutex_ = CreateMutexW(nullptr, FALSE, kMutexName);
-        if (!mutex_) {
-            const DWORD error = GetLastError();
+        SECURITY_ATTRIBUTES securityAttributes{};
+        securityAttributes.nLength = sizeof(securityAttributes);
+        securityAttributes.lpSecurityDescriptor = securityDescriptor;
+        securityAttributes.bInheritHandle = FALSE;
+
+        mapping_ = CreateFileMappingW(
+            INVALID_HANDLE_VALUE, &securityAttributes, PAGE_READWRITE, 0,
+            static_cast<DWORD>(sizeof(SharedFrameBuffer)), kMappingName);
+        const DWORD mappingError = mapping_ ? ERROR_SUCCESS : GetLastError();
+
+        if (mapping_) {
+            mutex_ = CreateMutexW(&securityAttributes, FALSE, kMutexName);
+        }
+        const DWORD mutexError = (mapping_ && !mutex_) ? GetLastError() : ERROR_SUCCESS;
+        LocalFree(securityDescriptor);
+
+        if (!mapping_) {
             wchar_t message[128]{};
             swprintf_s(message, _countof(message),
-                L"CreateMutexW failed. Win32 error: %lu", error);
+                L"CreateFileMappingW failed. Win32 error: %lu", mappingError);
+            MessageBoxW(nullptr, message, L"PS3 Eye Capture", MB_OK | MB_ICONERROR);
+            return false;
+        }
+
+        if (!mutex_) {
+            wchar_t message[128]{};
+            swprintf_s(message, _countof(message),
+                L"CreateMutexW failed. Win32 error: %lu", mutexError);
             MessageBoxW(nullptr, message, L"PS3 Eye Capture", MB_OK | MB_ICONERROR);
             Close();
             return false;
