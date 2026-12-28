@@ -29,6 +29,6 @@ PS3EyeCapture uses code from several upstream projects. Keep the corresponding l
 
 ## Important project licensing note
 
-The upstream PS3EyeDirectShow dependency is GPLv3, and its PS3EYEDriver dependency includes GPL-derived code. The exact licensing of a combined executable depends on the way those components are incorporated and distributed. This repository does not add a blanket project license automatically. Before redistributing binaries publicly or commercially, the project maintainer should decide the license for their own contributions and verify that the complete distribution satisfies all upstream license terms. This notice is informational, not legal advice.
+The upstream PS3EyeDirectShow dependency is GPLv3, and its PS3EYEDriver dependency includes GPL-derived code. The exact licensing of a combined executable depends on the way those components are incorporated and distributed. This repository does not add a blanket project license automatically. Before redistributing binaries to anyone, including through private sharing, the project maintainer should decide the license for their own contributions and verify that the complete distribution satisfies all upstream license terms. This notice is informational, not legal advice.
 
 The `Package-Release.ps1` script places the corresponding source snapshot under `source/` and preserves the upstream license files so that recipients are not given only the application binary.
