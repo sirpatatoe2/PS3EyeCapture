@@ -34,11 +34,11 @@ This repository includes scripts for preparing the companion driver package, ins
 Build requirements: Windows 10/11 x64, Visual Studio 2022 with Desktop development with C++, a compatible Windows Driver Kit (WDK), Git, and the compatible PS3 Eye USB driver for local testing.
 
 1. Clone the repository and run setup.ps1 to download both source dependencies.
-2. Build the upstream PS3 Eye dependency and PS3EyeCapture.sln in Visual Studio (Release | x64).
+2. Follow setup.ps1's output and DRIVER_SETUP.md to build libusb_static, PS3EyeDriverMSVC, and PS3EyeCapture in Release | x64.
 3. Run Build-DriverPackage.ps1 to build and collect the signed AvsCamera INF/CAT/SYS/DMFT DLL and public certificate.
 4. Run Package-Release.ps1. It creates a timestamped shareable ZIP under dist.
 
-Recipients of the prepared ZIP do not need Visual Studio or the WDK. They do need to install the test-signed virtual-camera driver and the PS3 Eye USB driver as described in DRIVER_SETUP.md.
+Recipients of the prepared ZIP do not need Visual Studio or the WDK. The ZIP includes the application, test-signed virtual-camera package, installer, documentation, and corresponding source snapshot. They still need the compatible USB driver installed for each physical PS3 Eye. Read DRIVER_SETUP.md and THIRD_PARTY_NOTICES.md before sharing the bundle.
 
 ## Repository layout
 
