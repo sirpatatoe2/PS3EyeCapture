@@ -33,6 +33,6 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup><ClCompile Include="src\main.cpp" /></ItemGroup>
-  <ItemGroup><ClInclude Include="vendor\PS3EyeDirectShow\PS3EYEDriver\ps3eye.hpp" /></ItemGroup>
+  <ItemGroup><ClInclude Include="vendor\PS3EyeDirectShow\PS3EYEDriver\ps3eye.hpp" /><ClInclude Include="src\FrameBridge.h" /></ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>
