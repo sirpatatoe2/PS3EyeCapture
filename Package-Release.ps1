@@ -67,9 +67,16 @@ New-Item -ItemType Directory -Force -Path $sourceRoot | Out-Null
 foreach ($relativePath in $requiredSourcePaths) {
     $sourcePath = Join-Path $PSScriptRoot $relativePath
     $destinationPath = Join-Path $sourceRoot $relativePath
-    $parent = Split-Path -Parent $destinationPath
-    if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
-    Copy-Item -LiteralPath $sourcePath -Destination $destinationPath -Recurse -Force
+    if (Test-Path -LiteralPath $sourcePath -PathType Container) {
+        New-Item -ItemType Directory -Force -Path $destinationPath | Out-Null
+        Get-ChildItem -LiteralPath $sourcePath -Force |
+            Copy-Item -Destination $destinationPath -Recurse -Force
+    }
+    else {
+        $parent = Split-Path -Parent $destinationPath
+        if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+        Copy-Item -LiteralPath $sourcePath -Destination $destinationPath -Force
+    }
 }
 
 # Remove repository metadata and Visual Studio caches while retaining checked-out
