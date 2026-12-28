@@ -1,0 +1,161 @@
+#pragma once
+
+#ifndef PS3EYE_FRAME_BRIDGE_H
+#define PS3EYE_FRAME_BRIDGE_H
+
+#include <Windows.h>
+#include <cstdint>
+#include <cstring>
+
+namespace ps3eye_bridge {
+
+constexpr wchar_t kMappingName[] = L"Local\\PS3EyeCaptureFramesV1";
+constexpr wchar_t kMutexName[] = L"Local\\PS3EyeCaptureFramesV1_Mutex";
+constexpr DWORD kMagic = 0x42334550; // "PE3B"
+constexpr DWORD kVersion = 1;
+constexpr DWORD kFrameWidth = 640;
+constexpr DWORD kFrameHeight = 480;
+constexpr DWORD kBytesPerPixel = 3;
+constexpr DWORD kFrameStride = kFrameWidth * kBytesPerPixel;
+constexpr DWORD kFrameBytes = kFrameStride * kFrameHeight;
+constexpr DWORD kSlotCount = 2;
+constexpr ULONGLONG kMaxFrameAgeMs = 1000;
+
+struct SharedFrameSlot {
+    DWORD active;
+    DWORD width;
+    DWORD height;
+    DWORD stride;
+    DWORD byteCount;
+    ULONGLONG sequence;
+    ULONGLONG timestampMs;
+    BYTE pixels[kFrameBytes];
+};
+
+struct SharedFrameBuffer {
+    DWORD magic;
+    DWORD version;
+    DWORD totalBytes;
+    DWORD slotCount;
+    SharedFrameSlot slots[kSlotCount];
+};
+
+static_assert(sizeof(SharedFrameBuffer) < MAXDWORD, "Frame bridge mapping is too large");
+
+inline bool WaitForBridgeMutex(HANDLE mutex, DWORD timeoutMs = INFINITE) {
+    if (!mutex) return false;
+    const DWORD result = WaitForSingleObject(mutex, timeoutMs);
+    return result == WAIT_OBJECT_0 || result == WAIT_ABANDONED;
+}
+
+class Publisher {
+public:
+    Publisher() = default;
+    Publisher(const Publisher&) = delete;
+    Publisher& operator=(const Publisher&) = delete;
+
+    ~Publisher() { Close(); }
+
+    bool Open() {
+        if (view_) return true;
+
+        mapping_ = CreateFileMappingW(
+            INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
+            static_cast<DWORD>(sizeof(SharedFrameBuffer)), kMappingName);
+        if (!mapping_) return false;
+
+        mutex_ = CreateMutexW(nullptr, FALSE, kMutexName);
+        if (!mutex_) {
+            Close();
+            return false;
+        }
+
+        view_ = static_cast<SharedFrameBuffer*>(
+            MapViewOfFile(mapping_, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0,
+                sizeof(SharedFrameBuffer)));
+        if (!view_) {
+            Close();
+            return false;
+        }
+
+        if (!WaitForBridgeMutex(mutex_)) {
+            Close();
+            return false;
+        }
+
+        if (view_->magic != kMagic ||
+            view_->version != kVersion ||
+            view_->totalBytes != sizeof(SharedFrameBuffer) ||
+            view_->slotCount != kSlotCount) {
+            ZeroMemory(view_, sizeof(SharedFrameBuffer));
+            view_->magic = kMagic;
+            view_->version = kVersion;
+            view_->totalBytes = static_cast<DWORD>(sizeof(SharedFrameBuffer));
+            view_->slotCount = kSlotCount;
+        }
+
+        ReleaseMutex(mutex_);
+        return true;
+    }
+
+    bool Publish(DWORD slot, const std::uint8_t* bgr, DWORD width,
+        DWORD height, DWORD stride) {
+        if (!view_ || !bgr || slot >= kSlotCount ||
+            width != kFrameWidth || height != kFrameHeight ||
+            stride < kFrameStride) {
+            return false;
+        }
+
+        if (!WaitForBridgeMutex(mutex_, 20)) return false;
+
+        SharedFrameSlot& target = view_->slots[slot];
+        target.width = width;
+        target.height = height;
+        target.stride = kFrameStride;
+        target.byteCount = kFrameBytes;
+
+        for (DWORD row = 0; row < height; ++row) {
+            std::memcpy(target.pixels + row * kFrameStride,
+                bgr + row * stride, kFrameStride);
+        }
+
+        ++target.sequence;
+        target.timestampMs = GetTickCount64();
+        target.active = 1;
+
+        ReleaseMutex(mutex_);
+        return true;
+    }
+
+    void SetActive(DWORD slot, bool active) {
+        if (!view_ || slot >= kSlotCount) return;
+        if (!WaitForBridgeMutex(mutex_, 100)) return;
+        view_->slots[slot].active = active ? 1u : 0u;
+        if (!active) view_->slots[slot].timestampMs = 0;
+        ReleaseMutex(mutex_);
+    }
+
+    void Close() {
+        if (view_) {
+            UnmapViewOfFile(view_);
+            view_ = nullptr;
+        }
+        if (mutex_) {
+            CloseHandle(mutex_);
+            mutex_ = nullptr;
+        }
+        if (mapping_) {
+            CloseHandle(mapping_);
+            mapping_ = nullptr;
+        }
+    }
+
+private:
+    HANDLE mapping_ = nullptr;
+    HANDLE mutex_ = nullptr;
+    SharedFrameBuffer* view_ = nullptr;
+};
+
+} // namespace ps3eye_bridge
+
+#endif // PS3EYE_FRAME_BRIDGE_H
